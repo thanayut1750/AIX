@@ -1,6 +1,7 @@
 // Content script to handle text selection and display summary
 
 let summaryBox = null;
+let summarizeButton = null;
 let currentSelection = null;
 
 // Create summary box element
@@ -189,6 +190,86 @@ function hideSummaryBox() {
   if (summaryBox) {
     summaryBox.style.display = 'none';
   }
+  hideSummarizeButton();
+}
+
+// Create summarize button
+function createSummarizeButton() {
+  const button = document.createElement('button');
+  button.id = 'ai-summarize-trigger';
+  button.className = 'ai-summarize-trigger';
+  button.innerHTML = `
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+      <path d="M2 3.5A1.5 1.5 0 0 1 3.5 2h9A1.5 1.5 0 0 1 14 3.5v9a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 12.5v-9zM4 5h8v1H4V5zm0 2.5h8v1H4v-1zM4 10h5v1H4v-1z" fill="currentColor"/>
+    </svg>
+    <span>Summarize</span>
+  `;
+  document.body.appendChild(button);
+  
+  // Add click handler
+  button.addEventListener('click', (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    if (currentSelection) {
+      showSummaryBox(currentSelection);
+      hideSummarizeButton();
+    }
+  });
+  
+  // Prevent event propagation
+  button.addEventListener('mousedown', (e) => {
+    e.stopPropagation();
+  });
+  
+  button.addEventListener('mouseup', (e) => {
+    e.stopPropagation();
+  });
+  
+  return button;
+}
+
+// Position summarize button near selection
+function positionSummarizeButton(button, selection) {
+  const range = selection.getRangeAt(0);
+  const rect = range.getBoundingClientRect();
+  
+  // Position above the selection
+  let top = rect.top + window.scrollY - 45;
+  let left = rect.left + window.scrollX + (rect.width / 2) - 60; // Center it
+  
+  // Adjust if button would go off screen
+  if (left < 10) {
+    left = 10;
+  }
+  
+  if (left + 120 > window.innerWidth) {
+    left = window.innerWidth - 130;
+  }
+  
+  if (top < window.scrollY + 10) {
+    top = rect.bottom + window.scrollY + 10;
+  }
+  
+  button.style.top = `${top}px`;
+  button.style.left = `${left}px`;
+  button.style.display = 'flex';
+}
+
+// Show summarize button
+function showSummarizeButton(selectedText, selection) {
+  if (!summarizeButton) {
+    summarizeButton = createSummarizeButton();
+  }
+  
+  currentSelection = selectedText;
+  positionSummarizeButton(summarizeButton, selection);
+}
+
+// Hide summarize button
+function hideSummarizeButton() {
+  if (summarizeButton) {
+    summarizeButton.style.display = 'none';
+  }
 }
 
 // Handle text selection
@@ -203,12 +284,18 @@ function handleTextSelection() {
     }
   }
   
-  // Only show summary if text is selected and is more than 10 characters
-  if (selectedText.length > 10) {
-    currentSelection = selectedText;
-    showSummaryBox(selectedText);
+  // Check if selection is inside the summarize button - if so, ignore it
+  if (summarizeButton && selection.anchorNode) {
+    if (summarizeButton.contains(selection.anchorNode)) {
+      return;
+    }
+  }
+  
+  // Show summarize button if text is selected and is more than 10 characters
+  if (selectedText.length > 10 && selection.rangeCount > 0) {
+    showSummarizeButton(selectedText, selection);
   } else {
-    hideSummaryBox();
+    hideSummarizeButton();
   }
 }
 
@@ -224,19 +311,36 @@ document.addEventListener('keyup', (e) => {
   }
 });
 
-// Hide summary box when clicking outside
+// Hide summary box and button when clicking outside
 document.addEventListener('mousedown', (e) => {
+  // Don't hide if clicking on the summarize button
+  if (summarizeButton && summarizeButton.contains(e.target)) {
+    return;
+  }
+  
   if (summaryBox && !summaryBox.contains(e.target)) {
     const selection = window.getSelection();
     if (!selection.toString().trim()) {
       hideSummaryBox();
+      hideSummarizeButton();
+    }
+  }
+  
+  // Hide summarize button when clicking elsewhere
+  if (summarizeButton && !summarizeButton.contains(e.target)) {
+    const selection = window.getSelection();
+    if (!selection.toString().trim()) {
+      hideSummarizeButton();
     }
   }
 });
 
-// Handle scroll - keep summary box visible but update position if needed
+// Handle scroll - keep summary box visible but hide summarize button
 let scrollTimeout;
 document.addEventListener('scroll', () => {
+  // Hide the summarize button during scroll
+  hideSummarizeButton();
+  
   if (!summaryBox || summaryBox.style.display === 'none') return;
   
   clearTimeout(scrollTimeout);
